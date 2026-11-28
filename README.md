@@ -5,6 +5,8 @@ with less input lag on the D3D12 backend. The SDK changes live in
 [rexed02/rexglue-sdk](https://github.com/rexed02/rexglue-sdk/tree/mejoras-d3d12) (branch `mejoras-d3d12`),
 which `thirdparty/rexglue-sdk` points to.
 
+**Download:** the ready-to-play build is on this fork's [Releases](https://github.com/rexed02/Fable-2-recomp-60fps-optimization/releases/latest) page. Unzip it, run `Fable2Launcher.exe`, point it at your own Fable 2 GOTY disc image or extracted game, and press **Play Fable II**.
+
 Measured in Bowerstone with PresentMon (i5-13600K):
 
 | | 1.6.1 | This fork |
