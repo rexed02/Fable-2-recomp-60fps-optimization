@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private string? _executableDirectory;
     private string? _updatePage;
     private bool _loading = true;
+    private bool _launching;
 
     // Advanced Options page state.
     private Fable2ConfigValues _advanced = new();
@@ -235,9 +236,9 @@ public partial class MainWindow : Window
         return true;
     }
 
-    private void LaunchGame()
+    private async void LaunchGame()
     {
-        if (_extracting) return;
+        if (_extracting || _launching) return;
         if (_gameDirectory is null || _executableDirectory is null) return;
 
         try
@@ -245,13 +246,29 @@ public partial class MainWindow : Window
             var plan = GameLaunchPlanner.Create(_executableDirectory, _gameDirectory,
                 GameCompatibilityInspector.Inspect(_gameDirectory));
             if (!SaveConfiguration()) return;
+
+            // Read the game data into the OS file cache first, so the game
+            // loads from RAM instead of the disk (no streaming hitches).
+            _launching = true;
+            LaunchButton.IsEnabled = false;
+            ExtractButton.IsEnabled = false;
+            ConfigStateText.Text = "Preparing game";
+            var files = GameStartOptimizations.PreloadFiles(plan.GameRoot);
+            await Task.Run(() => GameStartOptimizations.Preload(files, (done, total) =>
+                Dispatcher.BeginInvoke(() => StatusText.Text =
+                    $"Loading game data into RAM… {done / 1073741824.0:0.0} / {total / 1073741824.0:0.0} GB"),
+                CancellationToken.None));
+
             var startInfo = new ProcessStartInfo
             {
                 FileName = plan.Executable,
                 WorkingDirectory = plan.WorkingDirectory,
                 UseShellExecute = false
             };
-            Process.Start(startInfo);
+            using (Process? game = Process.Start(startInfo))
+            {
+                if (game is not null) GameStartOptimizations.ApplyPerformanceCores(game);
+            }
             StatusText.Text = "Fable II launched.";
             ConfigStateText.Text = "Game running";
             // The game is a separate process, so the launcher can close itself
@@ -262,6 +279,9 @@ public partial class MainWindow : Window
         {
             MessageBox.Show(this, exception.Message, "Could not launch Fable II",
                 MessageBoxButton.OK, MessageBoxImage.Error);
+            _launching = false;
+            LaunchButton.IsEnabled = true;
+            ExtractButton.IsEnabled = true;
         }
     }
 
@@ -1012,6 +1032,9 @@ public partial class MainWindow : Window
             onChecked: () => SetPatchChecked("high_tick_rate", true));
         AddPatchRow("Disable Motion Blur", "disable_motion_blur",
             "Zero the camera's full-screen motion blur amount each frame.", _advanced.DisableMotionBlur);
+        AddPatchRow("Disable MSAA", "disable_msaa",
+            "Render without the game's 2x MSAA: faster on weaker GPUs, jaggier edges. Applies on the next start.",
+            _advanced.DisableMsaa);
         AddPatchRow("Realtime Texture Morphing", "realtime_texture_morphing",
             "Render the hero/dog morphed skin textures on the GPU (fixes the black hero/dog).",
             _advanced.RealtimeTextureMorphing);
@@ -1033,6 +1056,7 @@ public partial class MainWindow : Window
                 case "high_tick_rate": _advanced.HighTickRate = value; break;
                 case "higher_hf_tick_rate": _advanced.HigherHfTickRate = value; break;
                 case "disable_motion_blur": _advanced.DisableMotionBlur = value; break;
+                case "disable_msaa": _advanced.DisableMsaa = value; break;
                 case "realtime_texture_morphing": _advanced.RealtimeTextureMorphing = value; break;
                 case "hero_dog_texture_readback": _advanced.HeroDogTextureReadback = value; break;
             }

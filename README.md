@@ -1,3 +1,36 @@
+# Fable 2 recomp 60fps optimization
+
+Fork of [himdo/Fable-2-Recomp](https://github.com/himdo/Fable-2-Recomp) 1.6.1 aimed at a steady 60 FPS
+with less input lag on the D3D12 backend. The SDK changes live in
+[rexed02/rexglue-sdk](https://github.com/rexed02/rexglue-sdk/tree/mejoras-d3d12) (branch `mejoras-d3d12`),
+which `thirdparty/rexglue-sdk` points to.
+
+Measured in Bowerstone with PresentMon (i5-13600K):
+
+| | 1.6.1 | This fork |
+|---|---|---|
+| Frames with a display hitch | 16.3 % | 0.3 % |
+| GPU time per frame | 14.5 ms | ~12 ms |
+| Frame start to GPU done (input lag) | ~47 ms | ~22 ms |
+| Freeze before the "Press A" screen | 117 ms | ≤ 44 ms |
+
+What changed (all new SDK options are off by default; turn them on in `fable_2.toml`):
+
+- **Frame pacing:** `frame_limit_vblank_sync`, `frame_limit_at_vdswap` (with `fullscreen_exclusive = true`,
+  `host_frame_limit = 0`): the 60 FPS limiter waits on the real display vblank, at VdSwap.
+- **Occlusion queries on D3D12**, delivered asynchronously.
+- **Less GPU work:** `memexport_skip_cpu_computed`, `shared_memory_skip_unchanged_uploads`,
+  `edram_skip_layout_mismatch_transfers`, `edram_forward_4x_clears`, `d3d12_tiled_shared_memory = false`.
+- **No first-use hitches:** `rt_pipeline_prewarm` creates the emulator's internal pipelines and render
+  targets at start-up.
+- **CPU:** `prefer_performance_cores` keeps the game on the performance cores of hybrid CPUs;
+  `preload_game_data` reads the game data into the OS file cache.
+- **Launcher:** "Play Fable II" first loads the game data into RAM (with progress), then starts the
+  game on the performance cores.
+- From upstream: `disable_msaa` (#226) and `gui_every_hf_tick` (#208).
+- Diagnostics: `d3d12_gpu_time_log` logs GPU time per kind of work plus `[latency]`, `[resolves]` and
+  `[cp-frame]` lines.
+
 # Fable 2 — ReXGlue Recompiled Project
 First and for most this project was made to test the capabilities of local and open source AI. This project was made using Qwen3.8 27b. After about an hour it got the game running. Then after a large amount of human trial and error I was able to get enough of the functions mapped to be able to complete the game. I currently do not consider this to be fully complete as I have yet to 100% the game. The sha256 of the iso that started this project is: "685a0d3bea9718812f17bcd155907a5359a548b6d3d8342dd2a6c944f45e35ff" and its the Fable 2 GOTY for USA and Europe.
 
@@ -140,7 +173,9 @@ game recreates it with defaults on launch if it is ever missing. Loaded in
   (`src/core/fable2_hooks.cpp`) — flip one and relaunch to A/B a patch with no
   rebuild. This includes `high_tick_rate` and `higher_hf_tick_rate` (Xenia
   "High Tick Rate" / "Higher HF Tick Rate"; turn both on together), which
-  also drive the guest-image data writes below. There is no separate patch
+  also drive the guest-image data writes below, and `gui_every_hf_tick` (on
+  by default), which updates subtitles and HUD text every HF tick
+  (`docs/patches.md`, "GUI every HF tick"). There is no separate patch
   file.
 
 

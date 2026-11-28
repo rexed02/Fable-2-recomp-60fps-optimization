@@ -27,6 +27,99 @@
 #include <windows.h>
 #endif
 
+REXCVAR_DECLARE(bool, prefer_performance_cores);
+REXCVAR_DECLARE(bool, preload_game_data);
+
+#ifdef _WIN32
+// preload_game_data: one background thread reads every file under data/ once,
+// so the OS keeps it in its file cache and the game's later reads (zone loads,
+// streaming) come from RAM. Background mode gives the thread very low I/O
+// priority, so the game's own reads are served first.
+inline void Fable2StartDataPreload(const std::filesystem::path& game_root) {
+  std::thread([data = game_root / "data"]() {
+    SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    const auto start = std::chrono::steady_clock::now();
+    std::vector<char> buffer(size_t(4) << 20);
+    uint64_t total = 0;
+    uint32_t files = 0;
+    std::error_code ec;
+    for (std::filesystem::recursive_directory_iterator it(
+             data, std::filesystem::directory_options::skip_permission_denied, ec),
+         end;
+         !ec && it != end; it.increment(ec)) {
+      if (!it->is_regular_file(ec)) {
+        continue;
+      }
+      HANDLE file = CreateFileW(it->path().c_str(), GENERIC_READ,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+      if (file == INVALID_HANDLE_VALUE) {
+        continue;
+      }
+      DWORD read = 0;
+      while (ReadFile(file, buffer.data(), DWORD(buffer.size()), &read, nullptr) && read) {
+        total += read;
+      }
+      CloseHandle(file);
+      ++files;
+    }
+    SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    REXSYS_WARN("[preload] {} files, {:.2f} GB of game data read into the file cache in {:.1f} s",
+                files, double(total) / (1024.0 * 1024.0 * 1024.0), seconds);
+  }).detach();
+}
+#endif
+
+#ifdef _WIN32
+// prefer_performance_cores: on a hybrid CPU, restrict the process to the
+// logical processors of the highest efficiency class (the performance cores).
+// Does nothing on a CPU whose cores are all of one class.
+inline void Fable2ApplyPerformanceCoreAffinity() {
+  ULONG length = 0;
+  GetSystemCpuSetInformation(nullptr, 0, &length, GetCurrentProcess(), 0);
+  if (!length) {
+    return;
+  }
+  std::vector<uint8_t> buffer(length);
+  if (!GetSystemCpuSetInformation(reinterpret_cast<PSYSTEM_CPU_SET_INFORMATION>(buffer.data()),
+                                  length, &length, GetCurrentProcess(), 0)) {
+    return;
+  }
+  BYTE max_class = 0, min_class = 0xFF;
+  for (ULONG offset = 0; offset < length;) {
+    const auto* entry = reinterpret_cast<const SYSTEM_CPU_SET_INFORMATION*>(buffer.data() + offset);
+    if (entry->Type == CpuSetInformation && entry->CpuSet.Group == 0) {
+      max_class = std::max(max_class, entry->CpuSet.EfficiencyClass);
+      min_class = std::min(min_class, entry->CpuSet.EfficiencyClass);
+    }
+    offset += entry->Size;
+  }
+  if (max_class == min_class) {
+    return;
+  }
+  DWORD_PTR mask = 0;
+  for (ULONG offset = 0; offset < length;) {
+    const auto* entry = reinterpret_cast<const SYSTEM_CPU_SET_INFORMATION*>(buffer.data() + offset);
+    if (entry->Type == CpuSetInformation && entry->CpuSet.Group == 0 &&
+        entry->CpuSet.EfficiencyClass == max_class &&
+        entry->CpuSet.LogicalProcessorIndex < sizeof(DWORD_PTR) * 8) {
+      mask |= DWORD_PTR(1) << entry->CpuSet.LogicalProcessorIndex;
+    }
+    offset += entry->Size;
+  }
+  DWORD_PTR process_mask = 0, system_mask = 0;
+  if (GetProcessAffinityMask(GetCurrentProcess(), &process_mask, &system_mask)) {
+    mask &= system_mask;
+  }
+  if (mask && SetProcessAffinityMask(GetCurrentProcess(), mask)) {
+    REXSYS_WARN("[perf] prefer_performance_cores: running on the performance cores (mask {:X})",
+                uint64_t(mask));
+  }
+}
+#endif
+
 #include "alloc_watch.h"
 #include "dir_manifest_heal.h"
 #include "fable2_address_scan.h"
@@ -117,6 +210,18 @@ class Fable2App : public rex::ReXApp {
   //   --gpu_plugin=xenos            D3D12 (default)
   //   --gpu_plugin=xenos-vulkan     Vulkan
   void OnPreSetup(rex::RuntimeConfig& config) override {
+#ifdef _WIN32
+    if (REXCVAR_GET(prefer_performance_cores)) {
+      Fable2ApplyPerformanceCoreAffinity();
+    }
+    if (REXCVAR_GET(preload_game_data)) {
+      std::filesystem::path preload_root = game_data_root();
+      if (preload_root.empty()) {
+        preload_root = rex::filesystem::GetExecutableFolder();
+      }
+      Fable2StartDataPreload(preload_root);
+    }
+#endif
     std::string plugin = config.gpu_plugin.empty() ? "xenos" : config.gpu_plugin;
     config.gpu_plugin = plugin;
     if (plugin == "xenos-vulkan") {
@@ -440,6 +545,22 @@ class Fable2App : public rex::ReXApp {
     seed_cvar("mouse_look_sens_y", std::to_string(cfg.mouse_look_sens_y));
     seed_cvar("mouse_look_invert_y", cfg.mouse_look_invert_y ? "true" : "false");
     seed_cvar("mouse_look_direct_smoothing", std::to_string(cfg.mouse_look_direct_smoothing));
+    // disable_msaa lives in fable2_config.toml ([patches], also written by the
+    // launcher), unlike the settings above: the F4 settings menu saves only
+    // values that differ from the default to fable_2.toml, so turning the
+    // option off there would not stick, and a value it saved once would hide
+    // later launcher changes. So the config value applies over fable_2.toml
+    // (the command line and REX_* environment variables still win), and a
+    // change in the menu is written back to fable2_config.toml.
+    {
+      const auto source = rex::cvar::GetFlagSource("disable_msaa");
+      if (source != rex::cvar::Source::kCommandLine && source != rex::cvar::Source::kEnvironment) {
+        rex::cvar::SetFlagByName("disable_msaa", cfg.disable_msaa ? "true" : "false");
+      }
+      rex::cvar::RegisterChangeCallback("disable_msaa", [](std::string_view, std::string_view value) {
+        fable2::config::SaveDisableMsaa(value == "true" || value == "1");
+      });
+    }
     // NOTE: the hero/dog readback fix (readback_resolve_force_addresses) is a
     // GPU-PLUGIN cvar, so it is seeded in OnPostSetup() (after the plugin is
     // loaded) rather than here - see plans/hero-dog-texture-readback.md.

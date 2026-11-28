@@ -91,6 +91,24 @@ REXCVAR_DEFINE_DOUBLE(mouse_look_sens_x, 0.06, "Input",
 REXCVAR_DEFINE_DOUBLE(mouse_look_sens_y, 0.06, "Input",
                       "Direct mouse camera: up/down sensitivity, as degrees per count "
                       "(moves the camera height; times mouse_look_scale / 256).");
+// Disable MSAA ([patches] disable_msaa, seeded from fable2_config.toml in
+// src/core/fable_2_app.h): src/core/hotfunc/render/InitRenderSettings_8238DE58.cpp.
+// Listed in the F4 settings menu; the render setup reads it at start-up.
+REXCVAR_DEFINE_BOOL(disable_msaa, false, "Patches",
+                    "Disable MSAA (restart to apply): no 2x anti-aliasing, faster, jaggier edges")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+// Hybrid CPUs (Intel 12th gen and later): run only on the performance cores.
+// Windows 10 has no Thread Director, so the game thread can land on an
+// efficiency core and miss frames (src/core/fable_2_app.h, OnPreSetup).
+// Read the game data into the OS file cache at start-up (src/core/fable_2_app.h).
+REXCVAR_DEFINE_BOOL(preload_game_data, false, "Perf",
+                    "At start-up, read every game data file once in the background (very low "
+                    "I/O priority) so later loads come from RAM instead of a slow disk")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+REXCVAR_DEFINE_BOOL(prefer_performance_cores, false, "Perf",
+                    "On a CPU with performance and efficiency cores, restrict the game to the "
+                    "performance cores (read at start-up)")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 REXCVAR_DEFINE_BOOL(mouse_look_invert_y, false, "Input",
                     "Direct mouse camera: true = moving the mouse up makes the camera look down.");
 REXCVAR_DEFINE_DOUBLE(mouse_look_direct_smoothing, 0.0, "Input",
