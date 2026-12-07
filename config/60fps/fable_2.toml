@@ -1,0 +1,38 @@
+# Fable II Recomp configuration (60fps optimization fork).
+# The launcher manages the display keys; the rest are the tested performance
+# settings. Delete a line to go back to the default.
+fullscreen = true
+fullscreen_exclusive = true
+vsync = true
+frame_limit = 60
+guest_vblank_pacing = false
+host_frame_limit = 0
+resolution_scale = 1
+anisotropic_override = 5
+swap_post_effect = "none"
+
+# Frame pacing: the 60 FPS limiter waits on the real display vblank and runs
+# when the game hands over each frame (VdSwap). Needs fullscreen_exclusive =
+# true and host_frame_limit = 0 (above).
+frame_limit_vblank_sync = true
+frame_limit_at_vdswap = true
+
+# Larger texture cache: fewer reloads when objects come back into view. Meant
+# for a GPU with 4 GB or more.
+texture_cache_memory_limit_soft = 1024
+texture_cache_memory_limit_hard = 2048
+texture_cache_memory_limit_soft_lifetime = 120
+
+# Create the emulator's internal pipelines and render targets used in earlier
+# sessions at start-up instead of on first use.
+rt_pipeline_prewarm = true
+
+# Reserve the 512 MB of GPU memory that emulates the Xbox memory at start-up
+# instead of in pieces on first use (each piece was a small hitch).
+d3d12_tiled_shared_memory = false
+
+# Warnings and errors only: "info" writes thousands of lines when menus load.
+log_level = "warn"
+
+# Developer console files: not needed to play.
+console_enabled = false

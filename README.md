@@ -1,3 +1,56 @@
+# Fable 2 recomp 60fps optimization
+
+Fork of [himdo/Fable-2-Recomp](https://github.com/himdo/Fable-2-Recomp) aimed at a steady 60 FPS with
+less input lag on the D3D12 backend. It is the original project's `master` (732849a, after 1.6.1) with:
+
+- **A newer SDK.** `thirdparty/rexglue-sdk` points to himdo's SDK `main` (b904e32), which `master` does
+  not use yet, plus one change of its own:
+  [occlusion queries resolved in batches](https://github.com/himdo/rexglue-sdk/pull/53).
+- **Tuned settings in the download.** The source keeps the original defaults.
+
+**Download:** get the zip from this fork's [Releases](https://github.com/rexed02/Fable-2-recomp-60fps-optimization/releases/latest).
+Unzip it, run `Fable2Launcher.exe`, point it at your own Fable 2 GOTY disc image or extracted game, and
+press **Play Fable II**. The zip contains no game files. To move from another version, copy your `saves`
+folder across.
+
+## What makes it faster
+
+Most of this started in this fork and is now part of the original project or its SDK:
+
+- **Occlusion queries on D3D12** ([#45](https://github.com/himdo/rexglue-sdk/pull/45)), and now resolved in
+  batches: with trees in view the GPU stopped hundreds of times per frame to read them one at a time.
+- **Frame pacing on the display vblank** ([#46](https://github.com/himdo/rexglue-sdk/pull/46),
+  [#52](https://github.com/himdo/rexglue-sdk/pull/52)).
+- **Less GPU work** ([#47](https://github.com/himdo/rexglue-sdk/pull/47)) and **direct resolves to textures**
+  ([#49](https://github.com/himdo/rexglue-sdk/pull/49)).
+- **No first-use hitches** ([#48](https://github.com/himdo/rexglue-sdk/pull/48)).
+- **Game data preloaded into RAM** (`preload_game_data`).
+
+The batched queries on a GTX 1650 and i5-13600K at 1080p, with a 60 FPS limit. These are from an earlier
+build and a few runs walked by hand, so treat them as approximate:
+
+| | Before | Batched |
+|---|---|---|
+| FPS, same starting view | 49.9 | 58.6 |
+| FPS, average of the recording | 52.9 | 58.9 |
+
+## Settings the download changes
+
+In `fable2_config.toml`:
+
+| Setting | Here | Original | Effect |
+|---|---|---|---|
+| `disable_msaa` | `true` | `false` | Faster; jaggier edges. |
+| `gpu_frame_sync` | `false` | `true` | Faster when the GPU is the limit. Set it back to `true` if you see flicker. |
+| `preload_game_data` | `true` | `false` | Reads the game data into RAM before starting (about 6.6 GB). |
+| `prefer_performance_cores` | `true` | `false` | Asks for the performance cores of a hybrid CPU. |
+
+`fable_2.toml` has the display, frame pacing and texture cache settings
+([`config/60fps/fable_2.toml`](config/60fps/fable_2.toml)).
+
+To build the zip: build the game and the launcher as [below](#building), then run
+`python tools/package_60fps.py <version>`.
+
 # Fable 2 — ReXGlue Recompiled Project
 First and for most this project was made to test the capabilities of local and open source AI. This project was made using Qwen3.8 27b. After about an hour it got the game running. Then after a large amount of human trial and error I was able to get enough of the functions mapped to be able to complete the game. I currently do not consider this to be fully complete as I have yet to 100% the game. The sha256 of the iso that started this project is: "685a0d3bea9718812f17bcd155907a5359a548b6d3d8342dd2a6c944f45e35ff" and its the Fable 2 GOTY for USA and Europe.
 
