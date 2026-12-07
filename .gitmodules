@@ -1,4 +1,4 @@
 [submodule "thirdparty/rexglue-sdk"]
 	path = thirdparty/rexglue-sdk
-	url = https://github.com/himdo/rexglue-sdk.git
-	branch = main
+	url = https://github.com/rexed02/rexglue-sdk.git
+	branch = fix/d3d12-batch-occlusion-resolves
